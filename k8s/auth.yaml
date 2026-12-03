@@ -1,0 +1,85 @@
+# auth-service (owner: Chenyue)
+# Issues and verifies JWTs for post and get. Internal only: it has no route in the Ingress.
+# Needs: Secret "mysql-secret" (Elena) + Secret "auth-secret" -> created by scripts/k8s-auth-setup.sh
+# Image: built and pushed to GHCR by .github/workflows/docker-image.yml on every push to main.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-service              # post and get call http://auth-service:3000
+  labels: { app: auth-service }
+spec:
+  type: ClusterIP                 # reachable only inside the cluster
+  selector: { app: auth-service }
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-service
+  labels: { app: auth-service }
+spec:
+  replicas: 1                     # the HPA changes this between min and max
+  selector:
+    matchLabels: { app: auth-service }
+  template:
+    metadata:
+      labels: { app: auth-service }
+    spec:
+      automountServiceAccountToken: false   # the app never talks to the Kubernetes API
+      terminationGracePeriodSeconds: 15
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000           # "node" user in node:24-alpine
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: auth
+          image: ghcr.io/elena-ziyuan-zhao/acit-3495-project1/auth:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: DB_HOST
+              value: mysql-db
+            - name: DB_NAME
+              valueFrom: { secretKeyRef: { name: mysql-secret, key: MYSQL_DATABASE } }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: mysql-secret, key: MYSQL_USER } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: mysql-secret, key: MYSQL_PASSWORD } }
+            - name: JWT_SECRET    # HS256 signing key, at least 32 characters
+              valueFrom: { secretKeyRef: { name: auth-secret, key: JWT_SECRET } }
+            - name: AUTH_SEED_USERNAME
+              valueFrom: { secretKeyRef: { name: auth-secret, key: AUTH_SEED_USERNAME } }
+            - name: AUTH_SEED_PASSWORD
+              valueFrom: { secretKeyRef: { name: auth-secret, key: AUTH_SEED_PASSWORD } }
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          # bcrypt on /login is CPU heavy, so CPU is the HPA metric.
+          # The HPA needs the CPU request to work out a utilization percentage.
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits:   { cpu: 500m, memory: 256Mi }
+          # The server listens before MySQL is ready, so the port opens fast.
+          startupProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          # /health pings MySQL: 503 when the DB is down, so the Pod stops getting traffic.
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          # Liveness only checks the process, so a DB outage does not cause a restart loop.
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 15
+            failureThreshold: 3
