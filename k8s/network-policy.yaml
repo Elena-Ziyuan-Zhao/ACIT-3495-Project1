@@ -1,0 +1,84 @@
+# NetworkPolicies (owner: Chenyue)
+# Same idea as backend-net "internal: true" in compose: only the two web apps are reachable
+# from outside their own tier, and each backend accepts traffic only from the Pods that need it.
+#
+# Kubernetes always allows traffic from a Pod's own node, so kubelet probes keep working.
+# Policies are enforced only if the cluster's network plugin supports them:
+#   minikube: start with --cni=calico   |   EKS: vpc-cni addon with enableNetworkPolicy=true
+#   GKE: Dataplane V2                   |   AKS: --network-policy azure/calico/cilium
+---
+# 1. Deny all incoming traffic to every Pod in this namespace unless a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# 2. Web apps: open to the Ingress controller and to load-test Pods (any source).
+#    They do their own login check through auth-service.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-web-apps
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: [post, get] }
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { port: 8080, protocol: TCP }
+        - { port: 8081, protocol: TCP }
+---
+# 3. auth-service: only post and get may call it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: auth-from-web-apps
+spec:
+  podSelector:
+    matchLabels: { app: auth-service }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [post, get] }
+      ports:
+        - { port: 3000, protocol: TCP }
+---
+# 4. MySQL: only post (writes logs), auth-service (users table) and analytics (reads logs).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mysql-from-backends
+spec:
+  podSelector:
+    matchLabels: { app: mysql-db }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [post, auth-service, analytics] }
+      ports:
+        - { port: 3306, protocol: TCP }
+---
+# 5. MongoDB: only analytics (writes stats) and get (reads stats).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mongo-from-backends
+spec:
+  podSelector:
+    matchLabels: { app: mongo-db }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [get, analytics] }
+      ports:
+        - { port: 27017, protocol: TCP }
