@@ -1,0 +1,40 @@
+# Horizontal Pod Autoscalers for get and auth-service (owner: Lincoln)
+# Starting point written by Chenyue. Change min/max/target as you like.
+# Needs metrics-server in the cluster (kubectl top pods must work), and a CPU request
+# on the container (get.yaml / auth.yaml set 100m), otherwise TARGETS shows <unknown>.
+#
+# Watch it:   kubectl get hpa -w      and      kubectl get pods -l app=get -w
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: get
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: get }
+  minReplicas: 1
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 50 }   # % of the CPU request
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 60   # default is 300 s; shorter so scale-in shows up in the video
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: auth-service
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: auth-service }
+  minReplicas: 1
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 50 }
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 60
