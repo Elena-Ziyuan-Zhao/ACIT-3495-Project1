@@ -1,0 +1,66 @@
+# Analytics worker (owner: Taranjot)
+# Starting point written by Chenyue so the full login -> enter data -> view results flow runs.
+# Reads commute logs from MySQL every POLL_SECONDS and writes route_stats to MongoDB.
+# No Service: nothing calls it. Fixed at 1 replica (two workers would recompute the same stats).
+# Needs: Secrets "mysql-secret" and "mongo-secret" (Elena).
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: analytics
+  labels: { app: analytics }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate                # never two workers at once, even during an update
+  selector:
+    matchLabels: { app: analytics }
+  template:
+    metadata:
+      labels: { app: analytics }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001          # "appuser" in analytics/Dockerfile
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: analytics
+          image: ghcr.io/elena-ziyuan-zhao/acit-3495-project1/analytics:latest
+          imagePullPolicy: Always
+          env:
+            - name: MYSQL_HOST
+              value: mysql-db
+            - name: MYSQL_DATABASE
+              valueFrom: { secretKeyRef: { name: mysql-secret, key: MYSQL_DATABASE } }
+            - name: MYSQL_USER
+              valueFrom: { secretKeyRef: { name: mysql-secret, key: MYSQL_USER } }
+            - name: MYSQL_PASSWORD
+              valueFrom: { secretKeyRef: { name: mysql-secret, key: MYSQL_PASSWORD } }
+            - name: MONGO_URI
+              valueFrom: { secretKeyRef: { name: mongo-secret, key: MONGO_URI } }
+            - name: POLL_SECONDS
+              value: "15"
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits:   { cpu: 500m, memory: 256Mi }
+          volumeMounts:
+            - name: tmp           # heartbeat file lives in /tmp (root filesystem is read-only)
+              mountPath: /tmp
+          # Same check as the Docker HEALTHCHECK: the last successful run
+          # (both databases reachable) must be less than 60 s old.
+          livenessProbe:
+            exec:
+              command: ["python", "-c", "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/heartbeat') < 60 else 1)"]
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+      volumes:
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 16Mi }

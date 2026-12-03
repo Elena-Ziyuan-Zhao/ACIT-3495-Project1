@@ -1,0 +1,70 @@
+# Show Results web app "get" (owner: Lincoln)
+# Starting point written by Chenyue so the full login -> enter data -> view results flow runs.
+# Same pattern as auth.yaml / post.yaml. Change anything you like.
+# Needs: Secret "mongo-secret" (Elena, key MONGO_URI); Service "auth-service" (auth.yaml).
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: get
+  labels: { app: get }
+spec:
+  type: ClusterIP                 # exposed to the outside through the Ingress
+  selector: { app: get }
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: get
+  labels: { app: get }
+spec:
+  replicas: 1                     # the HPA changes this between min and max
+  selector:
+    matchLabels: { app: get }
+  template:
+    metadata:
+      labels: { app: get }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 15
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000           # "node" user in node:24-alpine
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: get
+          image: ghcr.io/elena-ziyuan-zhao/acit-3495-project1/get:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8081
+          env:
+            - name: AUTH_URL
+              value: http://auth-service:3000
+            - name: CACHE_TTL_MS
+              value: "0"
+            - name: MONGO_URI
+              valueFrom: { secretKeyRef: { name: mongo-secret, key: MONGO_URI } }
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:              # CPU request is required for a CPU-based HPA
+            requests: { cpu: 100m, memory: 128Mi }
+            limits:   { cpu: 500m, memory: 256Mi }
+          # /health pings MongoDB -> readiness only; liveness checks the port.
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 15
+            failureThreshold: 3
