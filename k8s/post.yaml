@@ -1,0 +1,78 @@
+# Enter Data web app "post" (owner: Elena)
+# IMAGE: local Docker Desktop uses commute/post:latest (built by scripts/k8s-db-setup.sh --build-post).
+#        On the cloud cluster, replace with the registry image, e.g. <registry>/post:<tag>.
+# Needs: Secret "mysql-secret"; Service "auth-service" (Chenyue) for login to work.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: post
+  labels: { app: post }
+spec:
+  type: ClusterIP                 # exposed to the outside through the Ingress (Chenyue)
+  selector: { app: post }
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: post
+  labels: { app: post }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: post }
+  template:
+    metadata:
+      labels: { app: post }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000           # "node" user in node:20-alpine
+        runAsGroup: 1000
+      containers:
+        - name: post
+          image: commute/post:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: MYSQL_HOST
+              value: mysql-db
+            - name: MYSQL_DATABASE
+              value: commute_db
+            - name: AUTH_URL
+              value: http://auth-service:3000
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_USER
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_PASSWORD
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits:   { cpu: 500m, memory: 256Mi }  # same limit as compose
+          # /health pings MySQL -> use it for readiness only (stop traffic when DB is down).
+          # Liveness only checks the port, so a DB outage does not cause restart loops.
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3

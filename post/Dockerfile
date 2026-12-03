@@ -8,7 +8,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 
 FROM node:20-alpine
-ENV NODE_ENV=production
+
 WORKDIR /app
 
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules

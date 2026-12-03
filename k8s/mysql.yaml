@@ -1,0 +1,102 @@
+# MySQL (owner: Elena)
+# Needs: Secret "mysql-secret" and ConfigMap "mysql-init" -> created by scripts/k8s-db-setup.sh
+---
+# Headless Service: stable DNS name "mysql-db" (same as compose), internal only
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-db
+  labels: { app: mysql-db }
+spec:
+  clusterIP: None
+  selector: { app: mysql-db }
+  ports:
+    - name: mysql
+      port: 3306
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql-db
+  labels: { app: mysql-db }
+spec:
+  serviceName: mysql-db
+  replicas: 1                     # single primary; no MySQL replication in scope
+  selector:
+    matchLabels: { app: mysql-db }
+  template:
+    metadata:
+      labels: { app: mysql-db }
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsUser: 999            # "mysql" user in the official image
+        runAsGroup: 999
+        fsGroup: 999              # lets the non-root user write to the volume
+        runAsNonRoot: true
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - name: mysql
+              containerPort: 3306
+          env:                      # passwords come from Secret "mysql-secret" (secretKeyRef)
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: MYSQL_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_DATABASE
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_USER
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_PASSWORD
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits:   { cpu: "1",  memory: 1Gi }   # same limit as compose
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
+              subPath: mysql      # avoid "lost+found" on fresh cloud disks breaking init
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+          startupProbe:           # first boot runs init.sql, give it up to ~3 min
+            tcpSocket: { port: 3306 }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: 3306 }
+            periodSeconds: 15
+            failureThreshold: 4
+      volumes:
+        - name: init
+          configMap:
+            name: mysql-init
+  volumeClaimTemplates:
+    - metadata:
+        name: mysql-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        # storageClassName: omitted = cluster default (gp2/gp3 on EKS, standard-rwo on GKE, managed-csi on AKS)
+        resources:
+          requests:
+            storage: 5Gi
