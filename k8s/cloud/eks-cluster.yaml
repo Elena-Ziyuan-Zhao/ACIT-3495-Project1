@@ -1,0 +1,39 @@
+# EKS cluster for Project 2 (owner: Alex)
+# Starting point written by Chenyue. Change name / region / node size to fit your account.
+#
+#   eksctl create cluster -f k8s/cloud/eks-cluster.yaml        # about 15-20 min
+#   kubectl apply -f k8s/cloud/storageclass-gp3.yaml           # default disk for the DB PVCs
+#
+# Delete when done (cost is roughly $0.30/h while it runs). Delete the Traefik LoadBalancer
+# Service first, so the AWS load balancer does not block the VPC delete:
+#   helm uninstall traefik -n traefik
+#   eksctl delete cluster -f k8s/cloud/eks-cluster.yaml --wait
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: group5-p2
+  region: us-east-2
+
+iam:
+  withOIDC: true                  # lets the EBS CSI driver get its own IAM role
+
+addons:
+  # Turns on NetworkPolicy enforcement (k8s/network-policy.yaml); off by default on EKS.
+  - name: vpc-cni
+    configurationValues: '{"enableNetworkPolicy": "true"}'
+  # Creates the EBS disks behind the MySQL / MongoDB PersistentVolumeClaims.
+  - name: aws-ebs-csi-driver
+    wellKnownPolicies:
+      ebsCSIController: true
+  # CPU metrics for the HPA (kubectl top / kubectl get hpa).
+  - name: metrics-server
+
+managedNodeGroups:
+  - name: ng-1
+    # 2 vCPU / 4 GiB, up to 29 Pods per node. Allowed on AWS Free plan accounts
+    # (t3.medium is not; check yours with: aws ec2 describe-instance-types --filters Name=free-tier-eligible,Values=true)
+    instanceType: c7i-flex.large
+    desiredCapacity: 2
+    minSize: 2
+    maxSize: 3
+    volumeSize: 20
