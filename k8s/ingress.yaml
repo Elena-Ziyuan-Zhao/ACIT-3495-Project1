@@ -1,0 +1,34 @@
+# Ingress (owner: Chenyue)
+# One public entry point (the Traefik controller's load balancer) for both web apps.
+# Routing is by hostname, not by path: post and get both use "/", "/login" and "/logout"
+# and redirect to those absolute paths, so a path prefix like /results would break them.
+#
+# __HOST_SUFFIX__ is filled in by scripts/k8s-ingress-setup.sh with "<load balancer IP>.nip.io".
+# nip.io is a public wildcard DNS: enter.1.2.3.4.nip.io resolves to 1.2.3.4, so no domain is needed.
+# auth-service, MySQL and MongoDB have no route here: they stay internal (ClusterIP / headless).
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: enter.__HOST_SUFFIX__         # Enter Data app (post)
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: post
+                port: { number: 8080 }
+    - host: results.__HOST_SUFFIX__       # Show Results app (get)
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: get
+                port: { number: 8081 }
