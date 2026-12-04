@@ -1,0 +1,72 @@
+digraph P2 {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=13, nodesep=0.35, ranksep=0.7, pad=0.3, bgcolor="white", compound=true, newrank=true];
+  node  [fontname="Helvetica", fontsize=11, shape=box, style="rounded,filled", fillcolor="#ffffff", color="#444444", penwidth=1.2];
+  edge  [fontname="Helvetica", fontsize=9, color="#555555", arrowsize=0.7];
+
+  user  [label="Browser\n(users)", shape=box, fillcolor="#f2f2f2"];
+  k6    [label="k6 load test\nscripts/k6-hpa.js", fillcolor="#f2f2f2"];
+
+  subgraph cluster_gh {
+    label="GitHub"; style="rounded,dashed"; color="#888888"; fontcolor="#333333";
+    ci   [label="GitHub Actions\ntest → build (amd64+arm64)"];
+    ghcr [label="GHCR\ncontainer images\n(pulled by the EKS nodes)", shape=cylinder, fillcolor="#f7f7f7"];
+    ci -> ghcr [label="push :latest + :sha"];
+  }
+
+  subgraph cluster_aws {
+    label="AWS us-east-2"; style="rounded"; color="#e8770b"; fontcolor="#c55f00"; penwidth=1.6;
+    lb [label="AWS Load Balancer\n(public, Traefik Service)", fillcolor="#fff3e6", color="#e8770b"];
+
+    subgraph cluster_eks {
+      label="EKS cluster  group5-p2  ·  2 × c7i-flex.large nodes"; style="rounded"; color="#326ce5"; fontcolor="#1f4fbf"; penwidth=1.6;
+
+      subgraph cluster_traefik {
+        label="namespace traefik"; style="rounded,dashed"; color="#7f9cd9"; fontcolor="#4b6db8";
+        traefik [label="Traefik Ingress\nenter.<IP>.nip.io → post\nresults.<IP>.nip.io → get", fillcolor="#eef3fd"];
+      }
+
+      subgraph cluster_app {
+        label="namespace default  ·  NetworkPolicies: default deny, allow only needed paths"; style="rounded,dashed"; color="#7f9cd9"; fontcolor="#4b6db8";
+
+        post [label="post (Enter Data)\nDeployment · 1 Pod\nSvc :8080"];
+        get  [label="get (Show Results)\nDeployment · HPA 1–5 Pods\nSvc :8081", fillcolor="#e9f7ef", color="#2e8b57", penwidth=1.8];
+        auth [label="auth-service\nDeployment · HPA 1–5 Pods\nSvc :3000 (internal)", fillcolor="#e9f7ef", color="#2e8b57", penwidth=1.8];
+        analytics [label="analytics\nDeployment · 1 Pod\npolls every 15 s"];
+        mysql [label="mysql-db\nStatefulSet · headless Svc", shape=box];
+        mongo [label="mongo-db\nStatefulSet · headless Svc", shape=box];
+        secrets [label="Secrets\nmysql / mongo / auth\n(from .env)", shape=note, fillcolor="#fafafa"];
+      }
+
+      subgraph cluster_sys {
+        label="namespace kube-system"; style="rounded,dashed"; color="#7f9cd9"; fontcolor="#4b6db8";
+        ms  [label="metrics-server\n(CPU per Pod)", fillcolor="#eef3fd"];
+        hpa [label="HPA controller\ntarget 50% CPU", fillcolor="#e9f7ef", color="#2e8b57"];
+      }
+    }
+
+    ebs1 [label="EBS gp3 5 GiB\nPVC mysql-data", shape=cylinder, fillcolor="#fff3e6", color="#e8770b"];
+    ebs2 [label="EBS gp3 2 GiB\nPVC mongo-data", shape=cylinder, fillcolor="#fff3e6", color="#e8770b"];
+  }
+
+  user -> lb [label="HTTP"];
+  k6   -> lb [label="GET /api/stats", style=dashed];
+  lb -> traefik;
+  traefik -> post;
+  traefik -> get;
+
+  post -> auth [label="/login /verify"];
+  get  -> auth [label="/login /verify"];
+  auth -> mysql [label="users"];
+  post -> mysql [label="commute_logs"];
+  analytics -> mysql [label="read logs"];
+  analytics -> mongo [label="upsert route_stats"];
+  get -> mongo [label="read route_stats"];
+  mysql -> ebs1 [dir=both, arrowtail=none, style=bold, color="#e8770b"];
+  mongo -> ebs2 [dir=both, arrowtail=none, style=bold, color="#e8770b"];
+
+  ms -> hpa [label="metrics"];
+  hpa -> get  [label="scale", style=dashed, color="#2e8b57", fontcolor="#2e8b57"];
+  hpa -> auth [label="scale", style=dashed, color="#2e8b57", fontcolor="#2e8b57"];
+  secrets -> mysql [style=dotted, arrowhead=none];
+
+}

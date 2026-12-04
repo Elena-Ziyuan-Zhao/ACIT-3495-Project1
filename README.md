@@ -118,6 +118,15 @@ Project 2 runs the same six services on an EKS cluster, adds Horizontal Pod Auto
 setup scripts in [`scripts/`](scripts/). To practise on Docker Desktop first, see
 [k8s/README-hpa.md](k8s/README-hpa.md).
 
+### Architecture (cloud)
+
+![Project 2 architecture on EKS](docs/architecture-p2.png)
+
+`get` and `auth-service` (green) are scaled by the HPA between 1 and 5 Pods. Only the two web apps are
+reachable from outside, through the AWS load balancer and Traefik; MySQL and MongoDB keep their data on
+EBS volumes. Source: [`docs/architecture-p2.dot`](docs/architecture-p2.dot)
+(regenerate with `dot -Tpng docs/architecture-p2.dot -o docs/architecture-p2.png`).
+
 ### Prerequisites
 
 - An AWS account, with the AWS CLI logged in (`aws configure`)
