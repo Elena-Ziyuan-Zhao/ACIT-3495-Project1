@@ -1,6 +1,7 @@
 # Enter Data web app "post" (owner: Elena)
-# IMAGE: local Docker Desktop uses commute/post:latest (built by scripts/k8s-db-setup.sh --build-post).
-#        On the cloud cluster, replace with the registry image, e.g. <registry>/post:<tag>.
+# IMAGE: the GHCR image built by CI (public, same as get/auth/analytics), so any cluster can pull it.
+#        Local Docker Desktop: scripts/k8s-db-setup.sh --build-post builds commute/post:latest and
+#        swaps it in when applying this file, so you can test local code changes.
 # Needs: Secret "mysql-secret"; Service "auth-service" (Chenyue) for login to work.
 ---
 apiVersion: v1
@@ -38,8 +39,8 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: post
-          image: commute/post:latest
-          imagePullPolicy: IfNotPresent
+          image: ghcr.io/elena-ziyuan-zhao/acit-3495-project1/post:latest
+          imagePullPolicy: Always
           ports:
             - name: http
               containerPort: 8080

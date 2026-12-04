@@ -111,6 +111,71 @@ docker compose down -v     #  - stop everything and delete all data (fresh start
 ```
 
 
+## Project 2: Kubernetes on AWS (EKS)
+
+Project 2 runs the same six services on an EKS cluster, adds Horizontal Pod Autoscalers for
+`get` and `auth-service`, and load-tests them with k6. Kubernetes files are in [`k8s/`](k8s/),
+setup scripts in [`scripts/`](scripts/). To practise on Docker Desktop first, see
+[k8s/README-hpa.md](k8s/README-hpa.md).
+
+### Prerequisites
+
+- An AWS account, with the AWS CLI logged in (`aws configure`)
+- `eksctl`, `kubectl`, `helm` and `k6` installed
+- On Windows, run the commands below in **Git Bash** (the scripts are bash)
+- A filled-in `.env` (step 2 of the Quick start above); the scripts turn it into Kubernetes Secrets
+
+### Deploy from scratch
+
+Run from the repository root, in this order:
+
+```bash
+# 1. Cluster (about 15-20 min) and the default disk type for the database volumes
+eksctl create cluster -f k8s/cloud/eks-cluster.yaml
+kubectl apply -f k8s/cloud/storageclass-gp3.yaml
+
+# 2. Secrets, MySQL, MongoDB and the Enter Data app (post)
+bash scripts/k8s-db-setup.sh --with-post
+
+# 3. auth-service and the NetworkPolicies
+bash scripts/k8s-auth-setup.sh
+
+# 4. Show Results app, analytics worker and the autoscalers
+kubectl apply -f k8s/get.yaml -f k8s/analytics.yaml -f k8s/hpa.yaml
+
+# 5. Public entry point (Traefik + Ingress); prints the two links when done
+bash scripts/k8s-ingress-setup.sh
+```
+
+Step 5 prints `http://enter.<IP>.nip.io` (Enter Data) and `http://results.<IP>.nip.io` (Show Results).
+Log in with `AUTH_SEED_USERNAME` / `AUTH_SEED_PASSWORD` from `.env`.
+
+### Check it
+
+```bash
+kubectl get pods,svc,pvc        # everything Running / Bound
+kubectl get hpa                 # TARGETS shows a % (not <unknown>) once metrics-server is ready
+kubectl top pods                # CPU / memory per Pod
+```
+
+### Load test (autoscaling demo)
+
+```bash
+k6 run -e BASE_URL=http://results.<IP>.nip.io -e PASSWORD=<AUTH_SEED_PASSWORD> scripts/k6-hpa.js
+```
+
+Runs about 13 minutes: low demand, then increasing (scale-out), then decreasing (scale-in).
+The commands to watch the replicas and capture evidence are in [k8s/README-hpa.md](k8s/README-hpa.md).
+
+### Tear down (do this when finished; the cluster costs about $0.30/h while it runs)
+
+```bash
+helm uninstall traefik -n traefik        # removes the AWS load balancer first, so the cluster delete is not blocked
+eksctl delete cluster -f k8s/cloud/eks-cluster.yaml --wait
+```
+
+Deleting the cluster also deletes the database volumes (their data is gone).
+
 ## Running the tests
 
 Each Node service has unit tests that need no running containers. Run them in Docker

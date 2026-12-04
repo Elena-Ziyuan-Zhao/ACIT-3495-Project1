@@ -25,8 +25,8 @@ kubectl port-forward svc/post 8080:8080     # open http://localhost:8080
 
 ## Cloud
 
-Same commands after switching kubectl context to the cloud cluster. Change the image in
-`post.yaml` to the registry image and run `./scripts/k8s-db-setup.sh --with-post`.
+Same commands after switching kubectl context to the cloud cluster, using
+`./scripts/k8s-db-setup.sh --with-post` (post.yaml already uses the GHCR image).
 PVCs use the cluster's default StorageClass.
 
 ## Reset (deletes data)

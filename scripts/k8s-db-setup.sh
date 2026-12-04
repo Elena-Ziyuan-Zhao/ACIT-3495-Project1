@@ -5,7 +5,7 @@
 # Usage (from the repo root):
 #   ./scripts/k8s-db-setup.sh                 # secrets, configmaps, mysql, mongo
 #   ./scripts/k8s-db-setup.sh --build-post    # also docker-build post and deploy it (local Docker Desktop)
-#   ./scripts/k8s-db-setup.sh --with-post     # deploy post using the image already set in k8s/post.yaml
+#   ./scripts/k8s-db-setup.sh --with-post     # deploy post with the GHCR image in k8s/post.yaml (cloud)
 #
 # Secret names agreed with the team: mysql-secret, mongo-secret.
 # Values come from .env (never committed); nothing secret is written to the repo.
@@ -54,7 +54,10 @@ case "${1:-}" in
   --build-post)
     echo "==> Building post image (commute/post:latest)"
     docker build -t commute/post:latest post
-    kubectl apply -f k8s/post.yaml
+    # post.yaml points at the GHCR image; use the image just built instead
+    sed -e 's#image: ghcr.io/.*/post:latest#image: commute/post:latest#' \
+        -e 's#imagePullPolicy: Always#imagePullPolicy: IfNotPresent#' \
+        k8s/post.yaml | kubectl apply -f -
     kubectl rollout restart deployment/post
     ;;
   --with-post)

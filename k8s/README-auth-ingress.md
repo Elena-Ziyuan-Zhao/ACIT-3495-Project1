@@ -16,7 +16,7 @@ Starter files for the rest of the team (same style, change whatever you want):
 GitHub Actions already pushes every service to GHCR on each push to main, and the images are public,
 so the cluster can pull them with no login:
 `ghcr.io/elena-ziyuan-zhao/acit-3495-project1/<auth|post|get|analytics>:latest`
-(`post.yaml` still uses the local `commute/post:latest`, so swap in the GHCR one for the cloud.)
+(`post.yaml` uses the GHCR image too; `k8s-db-setup.sh --build-post` swaps in a local build for Docker Desktop.)
 
 ## Run it (any cluster)
 
