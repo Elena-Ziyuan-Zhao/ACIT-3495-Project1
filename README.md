@@ -59,7 +59,6 @@ only on the internal Docker network `backend-net`.
 - Git
 - Free host ports **8080** and **8081**
 
-
 ### 1. Clone the repository
 
 ```sh
@@ -68,6 +67,7 @@ cd ACIT-3495-Project1
 ```
 
 ### 2. Create your `.env`
+
 `.evn.exmple` is an example of what should have in your `.env` file
 
 1. Copy the `.evn.exmple`
@@ -83,7 +83,6 @@ Rules for the values:
 | `AUTH_SEED_USERNAME` / `AUTH_SEED_PASSWORD` | The demo login created on startup. Password at least 8 characters |
 | `MONGO_URI` | The password inside it must equal `MONGO_APP_PASSWORD`. Special characters must be URL-encoded (`@` becomes `%40`) |
 
-
 ### 3. Build and start everything
 
 ```sh
@@ -96,8 +95,8 @@ The first build downloads base images and takes a few minutes.
 
 | App | URL | Login |
 | --- | --- | --- |
-| Enter Data | http://localhost:8080 | `AUTH_SEED_USERNAME` / `AUTH_SEED_PASSWORD` from `.env` |
-| Show Results | http://localhost:8081 | same |
+| Enter Data | <http://localhost:8080> | `AUTH_SEED_USERNAME` / `AUTH_SEED_PASSWORD` from `.env` |
+| Show Results | <http://localhost:8081> | same |
 
 1. Log a few commutes in Enter Data.
 2. Within about 15 seconds the analytics service updates the statistics.
@@ -109,7 +108,6 @@ The first build downloads base images and takes a few minutes.
 docker compose down        # -  stop everything, keep the data
 docker compose down -v     #  - stop everything and delete all data (fresh start next time)
 ```
-
 
 ## Project 2: Kubernetes on AWS (EKS)
 
@@ -127,7 +125,7 @@ reachable from outside, through the AWS load balancer and Traefik; MySQL and Mon
 EBS volumes. Source: [`docs/architecture-p2.dot`](docs/architecture-p2.dot)
 (regenerate with `dot -Tpng docs/architecture-p2.dot -o docs/architecture-p2.png`).
 
-### Prerequisites
+### Project 2 prerequisites
 
 - An AWS account, with the AWS CLI logged in (`aws configure`)
 - `eksctl`, `kubectl`, `helm` and `k6` installed
@@ -201,8 +199,6 @@ docker run --rm -v "${PWD}/get:/app"  -w /app node:24-alpine sh -c "npm ci && np
 docker run --rm -v "$PWD/auth:/app" -w /app node:24-alpine sh -c "npm ci && npm test"
 docker run --rm -v "$PWD/get:/app"  -w /app node:24-alpine sh -c "npm ci && npm test"
 ```
-
-
 
 ## Service documentation
 
