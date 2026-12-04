@@ -1,7 +1,15 @@
 # Horizontal Pod Autoscalers for get and auth-service (owner: Lincoln)
-# Starting point written by Chenyue. Change min/max/target as you like.
-# Needs metrics-server in the cluster (kubectl top pods must work), and a CPU request
-# on the container (get.yaml / auth.yaml set 100m), otherwise TARGETS shows <unknown>.
+# Needs metrics-server (EKS: addon in cloud/eks-cluster.yaml; Docker Desktop: see README-hpa.md)
+# and a CPU request on each container (get.yaml / auth.yaml: 100m), otherwise TARGETS shows <unknown>.
+#
+# Why these numbers
+#   target 50%   = on average 50m CPU per Pod (50% of the 100m request). The load test passes this
+#                  within a minute; idle Pods stay far below it, so nothing scales by accident.
+#   1 -> 5 Pods  = 5 x 100m requests per app fits next to MySQL/Mongo on 2 x c7i-flex.large (4 vCPU).
+#   scale-up     = react immediately, add up to 2 Pods (or double) every 15 s, so scale-out shows
+#                  as clear steps (1 -> 3 -> 5) instead of one jump.
+#   scale-down   = wait for 60 s of low load (default 300 s), then remove 1 Pod every 30 s, so
+#                  scale-in is visible in the demo without flapping up and down.
 #
 # Watch it:   kubectl get hpa -w      and      kubectl get pods -l app=get -w
 ---
@@ -19,8 +27,16 @@ spec:
         name: cpu
         target: { type: Utilization, averageUtilization: 50 }   # % of the CPU request
   behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      selectPolicy: Max
+      policies:
+        - { type: Pods,    value: 2,   periodSeconds: 15 }
+        - { type: Percent, value: 100, periodSeconds: 15 }
     scaleDown:
-      stabilizationWindowSeconds: 60   # default is 300 s; shorter so scale-in shows up in the video
+      stabilizationWindowSeconds: 60
+      policies:
+        - { type: Pods, value: 1, periodSeconds: 30 }
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -36,5 +52,13 @@ spec:
         name: cpu
         target: { type: Utilization, averageUtilization: 50 }
   behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      selectPolicy: Max
+      policies:
+        - { type: Pods,    value: 2,   periodSeconds: 15 }
+        - { type: Percent, value: 100, periodSeconds: 15 }
     scaleDown:
       stabilizationWindowSeconds: 60
+      policies:
+        - { type: Pods, value: 1, periodSeconds: 30 }

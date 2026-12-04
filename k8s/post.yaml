@@ -30,10 +30,12 @@ spec:
       labels: { app: post }
     spec:
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 15
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000           # "node" user in node:20-alpine
         runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: post
           image: commute/post:latest
