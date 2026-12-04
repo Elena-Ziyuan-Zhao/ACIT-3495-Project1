@@ -1,7 +1,3 @@
-# MongoDB (owner: Elena)
-# Uses the official mongo:7.0 image; init script comes from ConfigMap "mongo-init"
-# (same mongo/init/01-init.js as Project 1), so no custom image is needed.
-# Needs: Secret "mongo-secret" and ConfigMap "mongo-init" -> created by scripts/k8s-db-setup.sh
 ---
 apiVersion: v1
 kind: Service

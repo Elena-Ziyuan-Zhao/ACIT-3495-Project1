@@ -1,7 +1,5 @@
-# MySQL (owner: Elena)
-# Needs: Secret "mysql-secret" and ConfigMap "mysql-init" -> created by scripts/k8s-db-setup.sh
+
 ---
-# Headless Service: stable DNS name "mysql-db" (same as compose), internal only
 apiVersion: v1
 kind: Service
 metadata:

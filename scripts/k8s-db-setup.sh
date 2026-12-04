@@ -1,20 +1,10 @@
 #!/usr/bin/env bash
-# Creates the DB Secrets + init ConfigMaps from your local .env and init files,
-# then applies MySQL, Mongo (and optionally post) to the current kubectl context.
-#
-# Usage (from the repo root):
-#   ./scripts/k8s-db-setup.sh                 # secrets, configmaps, mysql, mongo
-#   ./scripts/k8s-db-setup.sh --build-post    # also docker-build post and deploy it (local Docker Desktop)
-#   ./scripts/k8s-db-setup.sh --with-post     # deploy post with the GHCR image in k8s/post.yaml (cloud)
-#
-# Secret names agreed with the team: mysql-secret, mongo-secret.
-# Values come from .env (never committed); nothing secret is written to the repo.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 [ -f .env ] || { echo "ERROR: .env not found. Copy .env.example to .env and fill it in." >&2; exit 1; }
 
-# Read one KEY=value from .env without sourcing it (values may contain & ? etc.)
+
 envval() { grep -E "^$1=" .env | tail -n1 | cut -d= -f2-; }
 
 need() { [ -n "$(envval "$1")" ] || { echo "ERROR: $1 is empty in .env" >&2; exit 1; }; }
@@ -68,4 +58,4 @@ esac
 echo
 kubectl get statefulset,deployment,pods,pvc,svc
 echo
-echo "Done. post readiness needs MySQL only; logging in also needs auth-service (Chenyue)."
+echo "Done. post readiness needs MySQL only; logging in also needs auth-service."
