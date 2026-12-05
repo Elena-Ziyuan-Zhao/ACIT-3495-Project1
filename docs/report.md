@@ -323,3 +323,110 @@ Example structured log entry from `show-results-app`:
 ![Structured logs example](evidence/06-structured-logs.png)
 
 ## 7. CI/CD Evidence
+
+GitHub Actions (`.github/workflows/docker-image.yml`) runs the unit tests for `auth`, `get`, and `post` on every push, then builds the Docker images and pushes them to GitHub Container Registry (`ghcr.io/elena-ziyuan-zhao/acit-3495-project1/*`) so Kubernetes can pull them directly.
+
+---
+
+## 8. Project 2 — Cloud Deployment & Autoscaling
+
+### 8.1 Cloud Setup & Analytics Worker
+
+In Project 2, we deployed the same six services to an **AWS EKS** cluster (`group5-p2` in `us-east-2`, using two `c7i-flex.large` nodes). Outside users reach the two web apps through one AWS Load Balancer and **Traefik** (`enter.<IP>.nip.io` → `post`, `results.<IP>.nip.io` → `get`). The databases, `auth-service`, and `analytics` stay internal behind Kubernetes `NetworkPolicy` rules.
+
+![Project 2 cloud architecture on AWS EKS](architecture-p2.png)
+
+- **Persistent storage:** `mysql-db` (`5Gi`) and `mongo-db` (`2Gi`) use `StatefulSet`s attached to AWS EBS `gp3` disks, so saved users and commute logs stay safe even if a database Pod restarts.
+
+![Bound EBS gp3 PVCs and PVs](evidence/part-c/01_pvc_bound.png)
+
+- **Analytics worker (`k8s/analytics.yaml`):**
+  - **No `Service`, fixed at 1 Pod:** Nothing sends requests to `analytics`; it just reads MySQL and updates MongoDB every 15 seconds. It uses `strategy: Recreate` so two workers never run at the same time and redo the same math.
+  - **Health check without a port:** The container runs as a non-root user with a read-only filesystem. It mounts a small `16Mi` memory folder at `/tmp` and updates `/tmp/heartbeat` after each run; Kubernetes restarts the Pod if that file is older than 60 seconds.
+
+---
+
+### 8.2 Part C — How We Tested Autoscaling
+
+We ran a **13-minute load test** from outside the cluster using **k6** (`scripts/k6-hpa.js`) against `http://results.16.59.223.56.nip.io/api/stats`:
+
+- **Why this endpoint tests both autoscalers:** In `k8s/get.yaml`, caching is turned off (`CACHE_TTL_MS="0"`). That forces every request to go through **Traefik → `get` → `auth-service` (`/verify`) + `mongo-db`**, making both `get` and `auth-service` do real work on every call.
+- **Autoscaler rules (`k8s/hpa.yaml`):** Both `get` and `auth-service` start at **1 Pod** and can grow up to **5 Pods** whenever average CPU goes above **50%** of their `100m` request:
+  - *Scale-out:* Reacts right away (`0 s` wait), adding up to 2 Pods every 15 seconds.
+  - *Scale-in:* Waits **60 seconds** of low load first (so Pods do not bounce up and down), then removes 1 Pod every 30 seconds.
+- **Three waves in one 13-minute run:**
+  1. **Low demand (`0–2 min`):** Steady `5 req/s` baseline.
+  2. **Increasing demand (`2–8 min`):** Ramps from `5` to `100 req/s` over 3 minutes, then holds `100 req/s` for 3 minutes.
+  3. **Decreasing demand (`8–13 min`):** Drops back to `5 req/s` over 1 minute, then holds `5 req/s` for 4 minutes so we can watch it scale back down.
+
+---
+
+### 8.3 Part C — Load Test Results
+
+| Scenario | Time | Traffic | Total Requests | Pods (`get` / `auth`) | Peak CPU (`get` / `auth`) | Avg Response Time | p95 Response Time | Max Response Time | Failed Requests |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **1. Low demand** | `0–2 min` | **5 req/s** | 600 | `1` / `1` | `20%` / `10%` | **71.95 ms** | **79.57 ms** | 165.19 ms | **0 (0%)** |
+| **2. Increasing** | `2–8 min` | **5 → 100 req/s** | 27,450 | **`1 → 5`** / **`1 → 2`** | `72% → 51%` / `67% → 26%` | **72.79 ms** | **103.06 ms** | 374.37 ms | **0 (0%)** |
+| **3. Decreasing** | `8–13 min` | **100 → 5 req/s** | 4,349 | **`5 → 1`** / **`2 → 1`** | `4%–15%` / `3%–7%` | **75.64 ms** | **123.79 ms** | 335.01 ms | **0 (0%)** |
+| **Full Run** | `13m 01s` | **41.5 req/s avg** | **32,400** | `1 – 5` / `1 – 2` | Target: `50%` | **73.16 ms** | **104.50 ms** | 374.37 ms | **0 (0%)** |
+
+*(Note: In the raw k6 screenshot below, k6 divides each scenario's request count by the whole 13-minute test instead of just that scenario's window. Dividing by each window's length—2 min, 6 min, and 5 min—gives the actual rates shown above.)*
+
+*Summary: Across **32,400 requests** and a **20× jump in traffic** (`5 → 100 req/s`), **0 requests failed** and average response time barely moved (**71.95 ms** vs. **72.79 ms**).*
+
+---
+
+### 8.4 Part C — Screenshots from the Live Run
+
+We watched four terminals side by side during the test: `kubectl get hpa -w` (top-left), `kubectl get pods -w` (top-right), `kubectl top pods` every 15 seconds (bottom-left), and `k6` (bottom-right).
+
+#### 1. Low Demand (`0–2 min`, `5 req/s`)
+At `5 req/s`, `get` stayed around `17%–20%` CPU and `auth-service` around `5%–10%`. Both stayed below the `50%` target, so both stayed at **1 Pod**.
+
+![Scenario 1 - Low demand baseline at 1 replica](evidence/part-c/02_low_baseline.png)
+
+#### 2. Increasing Demand — Scaling Out (`2–8 min`, `5 → 100 req/s`)
+1. **Ramp starts:** `get` CPU passed `50%` (hitting `72%`), so the HPA started adding `get` Pods right away (`1 → 2`).
+2. **Load keeps rising:** `get` grew to **3 Pods** while `auth-service` also passed `50%` (`53%`).
+3. **Peak `100 req/s`:** `get` hit its max of **5 Pods** (dropping average CPU per Pod back down to `51%`), and `auth-service` scaled to **2 Pods** (which brought its CPU down to `26%`).
+
+![Scenario 2a - Early ramp scale-out begins](evidence/part-c/03_scaleout_step1.png)
+![Scenario 2b - Mid-ramp get at 3 Pods and auth crossing 50%](evidence/part-c/04_scaleout_step2.png)
+![Scenario 2c - Peak 100 req/s with 5 get Pods and 2 auth-service Pods](evidence/part-c/05_scaleout_peak5.png)
+
+#### 3. Decreasing Demand — Scaling In (`8–13 min`, `100 → 5 req/s`)
+1. **After the 60s wait:** Once traffic dropped back to `5 req/s`, CPU fell to `3%–5%`. After waiting 60 seconds to make sure the rush was really over, `auth-service` dropped `2 → 1` and `get` started stepping down `5 → 4`.
+2. **Back to 1 Pod:** `get` removed 1 Pod every 30 seconds (`4 → 3 → 2 → 1`) until only the original `get` Pod and `auth-service` Pod were left.
+
+![Scenario 3a - Scale-in begins after 60s cooldown](evidence/part-c/06_scalein_start.png)
+![Scenario 3b - Scale-in completed back to 1 replica](evidence/part-c/07_scalein_done.png)
+
+#### Final `k6` Output & HPA Event History
+After the run finished, `kubectl describe hpa` showed every scale-up and scale-down step alongside the final `k6` summary:
+
+![Final k6 summary output](evidence/part-c/08_k6_summary.png)
+![kubectl describe hpa get events](evidence/part-c/09_describe_hpa_get.png)
+![kubectl describe hpa auth-service events](evidence/part-c/10_describe_hpa_auth.png)
+
+---
+
+### 8.5 Part C — Analysis & Discussion
+
+1. **Did the backend scale out and scale in? What proves it?**
+   - **Yes.** `kubectl describe hpa get` (`09_describe_hpa_get.png`) logs every step: `get` scaled out `1 → 2 → 3 → 4 → 5` when CPU went above `50%`, then scaled back in `5 → 4 → 3 → 2 → 1` (one Pod every 30 seconds: `9m51s → 9m21s → 8m51s → 8m21s`) after the 60-second cooldown.
+   - `auth-service` (`10_describe_hpa_auth.png`) scaled `1 → 2` and back `2 → 1`. It only needed 2 Pods instead of 5 because checking a token in memory (`/verify`) takes much less CPU than `get` querying MongoDB and building JSON responses.
+
+2. **Did scaling help handle more traffic?**
+   - **Yes.** One `get` Pod is capped at `0.5` CPU (`500m`). In Project 1 (`Section 6.4`), a single uncached `0.5` CPU container slowed down to `245.49 ms` average (`501 ms` p95) at `80 req/s`. Spreading the work across **5 `get` Pods** (`2.5` CPUs total) and **2 `auth-service` Pods** let the app handle **`100 req/s`** smoothly at **72.79 ms** average response time with **0 errors**.
+
+3. **How did response time, throughput, and CPU change as load grew?**
+   - **Throughput** matched what k6 sent (`5 → 100 → 5 req/s`) with nothing dropped.
+   - **CPU per Pod** jumped from `17%–20%` up to `72%` while traffic ramped up, then settled back around `51%` once all 5 `get` Pods were sharing the requests.
+   - **Response time** stayed flat on average (`71.95 ms` → `72.79 ms`), while slower requests (`p95` went from `79.57 ms` to `103.06 ms`, max `374 ms`) bumped up briefly during the **15–30 seconds** it took Kubernetes to notice high CPU and start new Pods. When scaling down, Pods finished active requests before closing, keeping errors at `0%`.
+
+4. **What bottlenecks or limits are left?**
+   - **Only 1 MongoDB Pod (`mongo-db-0`):** Even with 5 `get` Pods, they all still read from one single MongoDB database capped at `0.5` CPU. If traffic grew much higher (e.g. `300+ req/s`), MongoDB itself would become the bottleneck.
+   - **Caching is turned off (`CACHE_TTL_MS=0`):** We turned caching off so CPU would climb during the demo, which means `get` asks MongoDB 100 times per second for stats that only change every 15 seconds. Turning the 5-second cache back on would cut almost all of that database load.
+   - **Extra call to `auth-service` on every request:** Every `GET /api/stats` makes an internal call to `auth-service /verify`, adding an extra network step.
+   - **Startup delay on sudden spikes:** Because the autoscaler waits to see CPU rise before adding Pods, there is always a short 15–30 second delay before new Pods are ready to help.
+

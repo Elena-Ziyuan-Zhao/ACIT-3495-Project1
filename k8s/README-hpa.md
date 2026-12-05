@@ -56,11 +56,32 @@ kubectl get events --field-selector reason=SuccessfulRescale    # timeline of ev
 ```
 
 | Scenario | Screenshot |
-|---|---|
+| --- | --- |
 | 1. Low demand | `get hpa`: 1 replica, CPU below 50%; k6 summary (baseline) |
-| 2. Increasing demand | `get hpa`: CPU above 50%, replicas going 1 -> 3 -> 5; `top pods`; new Pods `Running` |
+| 2. Increasing demand | `get hpa`: CPU above 50%, replicas going 1 -> 5; `top pods`; new Pods `Running` |
 | 3. Decreasing demand | `get hpa`: CPU drops, after ~60 s replicas go 5 -> 4 -> ... -> 1 |
 | All | `describe hpa get` events showing each scale-out and scale-in |
+
+If `k6` is not installed locally, run the load test directly in Docker from the repo root:
+
+```bash
+docker run --rm -i \
+  -v "$PWD/scripts:/scripts:ro" \
+  -e BASE_URL="http://results.<IP>.nip.io" \
+  -e USERNAME="$(grep -E '^AUTH_SEED_USERNAME=' .env | cut -d= -f2- | tr -d '\r')" \
+  -e PASSWORD="$(grep -E '^AUTH_SEED_PASSWORD=' .env | cut -d= -f2- | tr -d '\r')" \
+  grafana/k6 run /scripts/k6-hpa.js
+```
+
+## Cloud run summary (AWS EKS `group5-p2`, Part C: Taranjot)
+
+| Scenario | Time | Traffic | Pods (`get` / `auth`) | Avg time | p95 time | Failed |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1. Low demand | 0–2 min | 5 req/s (600 reqs) | `1` / `1` | 71.95 ms | 79.57 ms | 0% |
+| 2. Increasing demand | 2–8 min | 5 → 100 req/s (27,450 reqs) | `1 → 5` / `1 → 2` | 72.79 ms | 103.06 ms | 0% |
+| 3. Decreasing demand | 8–13 min | 100 → 5 req/s (4,349 reqs) | `5 → 1` / `2 → 1` | 75.64 ms | 123.79 ms | 0% |
+
+Screenshots are in [`../docs/evidence/part-c/`](../docs/evidence/part-c/) and the write-up is in [`../docs/report.md`](../docs/report.md) (Section 8).
 
 ## Reset (local)
 

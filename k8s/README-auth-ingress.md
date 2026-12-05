@@ -1,7 +1,7 @@
 # auth, Ingress and security on Kubernetes (owner: Chenyue)
 
 | File | What |
-|---|---|
+| --- | --- |
 | `auth.yaml` | Service `auth-service:3000` (internal only) + Deployment |
 | `ingress.yaml` | one entry point for both web apps: `enter.<IP>.nip.io` → post, `results.<IP>.nip.io` → get |
 | `network-policy.yaml` | which Pods are allowed to talk to auth, MySQL and Mongo |
