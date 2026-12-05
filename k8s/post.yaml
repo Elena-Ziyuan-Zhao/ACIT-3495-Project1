@@ -1,8 +1,4 @@
-# Enter Data web app "post" (owner: Elena)
-# IMAGE: the GHCR image built by CI (public, same as get/auth/analytics), so any cluster can pull it.
-#        Local Docker Desktop: scripts/k8s-db-setup.sh --build-post builds commute/post:latest and
-#        swaps it in when applying this file, so you can test local code changes.
-# Needs: Secret "mysql-secret"; Service "auth-service" (Chenyue) for login to work.
+
 ---
 apiVersion: v1
 kind: Service
@@ -10,7 +6,7 @@ metadata:
   name: post
   labels: { app: post }
 spec:
-  type: ClusterIP                 # exposed to the outside through the Ingress (Chenyue)
+  type: ClusterIP                 
   selector: { app: post }
   ports:
     - name: http
@@ -67,9 +63,7 @@ spec:
             capabilities: { drop: ["ALL"] }
           resources:
             requests: { cpu: 100m, memory: 128Mi }
-            limits:   { cpu: 500m, memory: 256Mi }  # same limit as compose
-          # /health pings MySQL -> use it for readiness only (stop traffic when DB is down).
-          # Liveness only checks the port, so a DB outage does not cause restart loops.
+            limits:   { cpu: 500m, memory: 256Mi } 
           readinessProbe:
             httpGet: { path: /health, port: http }
             periodSeconds: 10
